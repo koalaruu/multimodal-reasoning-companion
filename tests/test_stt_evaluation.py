@@ -178,3 +178,104 @@ def test_groq_benchmark_rejects_local_recordings(tmp_path: Path, capsys) -> None
     assert main(["--cases", str(manifest), "--provider", "groq", "--output", str(output)]) == 1
     assert "only accepts public HTTPS fixtures" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_indonesian_manifest_is_speaker_disjoint_and_pinned() -> None:
+    dataset = load_stt_dataset(Path("eval/stt_cases_id.json"))
+
+    calibration = [case for case in dataset.cases if case.split == "calibration"]
+    held_out = [case for case in dataset.cases if case.split == "held_out"]
+    calibration_speakers = {case.speaker_id for case in calibration}
+    held_out_speakers = {case.speaker_id for case in held_out}
+    ranges = sorted(
+        (asset.range_start, asset.range_start + asset.size_bytes - 1)
+        for asset in dataset.assets
+        if asset.range_start is not None
+    )
+
+    assert len(dataset.assets) == 16
+    assert len(dataset.cases) == 16
+    assert len(calibration) == 4
+    assert len(held_out) == 12
+    assert calibration_speakers.isdisjoint(held_out_speakers)
+    assert dataset.model.language == "id"
+    assert dataset.source.commit == "c65fe8bcff0547214c34cfbea248b4045a0d867c"
+    assert all(asset.url.startswith("https://") for asset in dataset.assets)
+    assert all(len(asset.sha256) == 64 for asset in dataset.assets)
+    assert len(ranges) == len(dataset.assets)
+    assert all(
+        previous_end < next_start
+        for (_, previous_end), (next_start, _) in zip(ranges, ranges[1:])
+    )
+
+
+def test_groq_benchmark_requires_api_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setattr("eval.run_stt_cases.load_dotenv", lambda: [])
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    output = tmp_path / "report.json"
+
+    exit_code = main([
+        "--cases",
+        "eval/stt_cases_id.json",
+        "--provider",
+        "groq",
+        "--output",
+        str(output),
+    ])
+
+    assert exit_code == 1
+    assert "Groq requires GROQ_API_KEY" in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_groq_benchmark_wires_model_language_and_system_under_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset = load_stt_dataset(Path("eval/stt_cases_id.json"))
+    references = {case.id: case.reference for case in dataset.cases}
+    captured: dict[str, object] = {}
+
+    def fake_groq_transcriber(*, api_key: str, model: str, language: str):
+        captured["api_key"] = api_key
+        captured["model"] = model
+        captured["language"] = language
+        return ReferenceTranscriber(references)
+
+    monkeypatch.setattr("eval.run_stt_cases.load_dotenv", lambda: [])
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "eval.run_stt_cases.PublicAudioCache",
+        lambda _dataset, _cache_dir: InMemoryAudioProvider(),
+    )
+    monkeypatch.setattr("eval.run_stt_cases.GroqWhisperTranscriber", fake_groq_transcriber)
+
+    output = tmp_path / "stt-id-groq.json"
+    exit_code = main([
+        "--cases",
+        "eval/stt_cases_id.json",
+        "--provider",
+        "groq",
+        "--groq-model",
+        "whisper-large-v3",
+        "--output",
+        str(output),
+    ])
+
+    assert exit_code == 0
+    assert captured == {
+        "api_key": "test-key",
+        "model": "whisper-large-v3",
+        "language": "id",
+    }
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["system_under_test"] == {
+        "provider": "groq",
+        "name": "whisper-large-v3",
+        "device": "cloud",
+        "language": "id",
+    }
+    assert report["summary"]["calibration"]["total"] == 4
+    assert report["summary"]["held_out"]["total"] == 12
+    assert report["acceptance"]["passed"] is True

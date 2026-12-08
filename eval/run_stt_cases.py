@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic import ValidationError
 
@@ -90,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
 
     system = None
     if args.provider == "groq":
-        if any(not asset.url.startswith("https://") for asset in dataset.assets):
+        if any(urlparse(asset.url).scheme != "https" for asset in dataset.assets):
             print("STT evaluation error: Groq only accepts public HTTPS fixtures.", file=sys.stderr)
             return 1
         load_dotenv()

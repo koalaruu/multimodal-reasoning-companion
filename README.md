@@ -679,7 +679,7 @@ commands in shell cells.
 CI validates both manifests without downloading audio, loading a model, or
 calling Groq.
 
-**Observed held-out result:** 12 clips, 44.28 seconds, 99 reference words;
+**Observed held-out result:** 12 clips, 44.29 seconds, 99 reference words;
 one run per provider from the Windows 11 AMD64 workstation (Python 3.14,
 Faster-Whisper 1.2.1 / CTranslate2 4.9.0 with cached `small`,
 Groq SDK 1.7.0). Timings are post-recording processing: local decoding and

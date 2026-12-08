@@ -127,18 +127,24 @@ profiles (κ = 1.0), which proves internal consistency only.
 
 ### 4.4 Speech-to-text
 
+**English baseline (`eval/stt_cases.json`, `base.en`, CPU `int8`):**
+
 | Split | Cases | WER | Mean RTF |
 |---|---|---|---|
 | Calibration | 1 | 0.00 | 1.93 |
 | Held-out | 2 | 0.00 | 0.12 |
 
-Three clips, English. **No Indonesian benchmark exists yet** — this is the
-largest unmeasured claim in the project.
+**Indonesian pilot (`eval/stt_cases_id.json`, NSS-ID declarative clips, explicit `language=id`):**
+16 original human recordings (4 calibration from speaker M5; 12 held-out across speakers M4, M8, and M12; 44.29 seconds, 99 held-out reference words).
 
-Public Indonesian speech on Wikimedia Commons is one-word pronunciation
-recordings, which cannot support a word-error-rate claim. Rather than report a
-number that looks like a benchmark but measures nothing, the project ships a
-builder for a local benchmark instead:
+| Provider (held-out, 12 clips) | Success | Word edits | Corpus WER | Mean processing | Mean RTF |
+|---|---:|---:|---:|---:|---:|
+| Faster-Whisper `small`, CPU `int8` | 12/12 | 18 | 18.18% | 4,310 ms | 1.2053 |
+| Groq `whisper-large-v3-turbo` | 12/12 | 8 | 8.08% | 566 ms | 0.1553 |
+
+Both met the 20% WER and 100% success targets; only Groq met the 1.0 mean RTF target. Because these are prompted declarative sentences from three male held-out speakers, the pilot does not yet validate spontaneous interview speech, background noise, code-switching, or automatic language detection.
+
+For consented local recordings of real interview speech, the project also ships a builder for a local speaker-disjoint benchmark:
 
 ```powershell
 # put mono WAVs + references.json + plan.json in eval/recordings/, then:
@@ -162,8 +168,9 @@ nothing.
 That requires human raters scoring the same clips — two raters marking each
 decision point as acceptable or not, then Cohen's κ against the system.
 
-**Does not prove:** bilingual STT quality, or that FACS proxies track felt
-emotion rather than posed expression.
+**Does not prove:** spontaneous bilingual interview STT quality (the Indonesian
+pilot covers prompted declarative sentences only), or that FACS proxies track
+felt emotion rather than posed expression.
 
 ## 6. Limitations, stated plainly
 
@@ -176,14 +183,16 @@ emotion rather than posed expression.
    never as a diagnosis.
 4. MediaPipe blendshapes are not FACS action units; the mapping is a documented
    approximation, with AU23 synthesized from `mouthClose` + `lipPress`.
-5. STT is unmeasured in Indonesian.
+5. Indonesian STT is only measured on a 16-clip prompted declarative pilot from
+   NSS-ID (three male held-out speakers, explicit `id`); spontaneous interview
+   speech, noise, code-switching, and auto-detection remain unmeasured.
 6. No human raters yet.
 
 ## 7. Reproducing
 
 ```powershell
 # Backend tests
-.venv/Scripts/python.exe -m pytest -q          # 162 passed
+.venv/Scripts/python.exe -m pytest -q
 
 # Multimodal A/B
 .venv/Scripts/python.exe -m eval.run_multimodal_ab
@@ -194,8 +203,10 @@ node eval/run_audio_cases.js
 # Face pipeline (from frontend/, needs a headless Chrome)
 cd frontend && npm run eval:vision
 
-# Speech-to-text
+# Speech-to-text (English baseline and Indonesian NSS-ID pilot)
 .venv/Scripts/python.exe -m eval.run_stt_cases
+.venv/Scripts/python.exe -m eval.run_stt_cases --cases eval/stt_cases_id.json --provider local --output eval/results/stt-id-small.json
+.venv/Scripts/python.exe -m eval.run_stt_cases --cases eval/stt_cases_id.json --provider groq --output eval/results/stt-id-groq.json
 ```
 
 Every run writes a JSON report to `eval/results/`.
@@ -204,8 +215,9 @@ Every run writes a JSON report to `eval/results/`.
 
 1. **Human raters** on the ten decision points — converts "policy is
    multimodal" into "policy is right N% of the time".
-2. **Indonesian STT benchmark** — the builder exists; it needs real
-   recordings from at least two speakers.
+2. **Spontaneous bilingual STT benchmark** — expand beyond the 16-clip NSS-ID
+   prompted pilot to real interview answers, background noise, and
+   auto-detection across more speakers.
 3. **Recorded sessions from volunteers** — replaces synthetic scenarios.
 4. **Video demo + this brief** as the application package.
 
