@@ -1,12 +1,4 @@
-const LANGUAGE_LABELS = {
-  en: "English",
-  id: "Bahasa Indonesia",
-};
-
-function formatDetectedLanguage(result) {
-  const label = LANGUAGE_LABELS[result.language] ?? result.language;
-  return `${label} (${Math.round(result.language_probability * 100)}%)`;
-}
+import { VOICE_LANGUAGES, formatDetectedLanguage } from "../audio/voiceLanguage.js";
 
 const VOICE_LABELS = {
   idle: "Voice answer ready",
@@ -28,8 +20,10 @@ export default function AudioControls({
   onDisable,
   onStartRecording,
   onStopAndTranscribe,
+  onVoiceLanguageChange,
   voiceDisabled,
   voiceError,
+  voiceLanguage,
   voiceResult,
   voiceStatus,
 }) {
@@ -73,6 +67,21 @@ export default function AudioControls({
                 : "Start voice answer"}
           </button>
         </div>
+        <label className="voice-language">
+          <span>Spoken language</span>
+          <select
+            value={voiceLanguage}
+            onChange={(event) => onVoiceLanguageChange(event.target.value)}
+            disabled={transcribing}
+          >
+            {VOICE_LANGUAGES.map(({ id, label }) => (
+              <option key={id} value={id}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <p className="voice-language-hint">
+          Choose one language for the most accurate transcript.
+        </p>
       </div>
 
       <div className="audio-readout" aria-live="polite">

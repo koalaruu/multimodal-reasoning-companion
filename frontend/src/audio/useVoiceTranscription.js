@@ -24,15 +24,24 @@ function recorderOptions() {
   return mimeType ? { mimeType } : {};
 }
 
-export default function useVoiceTranscription({ getStream, onTranscript }) {
+export default function useVoiceTranscription({
+  getStream,
+  language,
+  onTranscript,
+}) {
   const [state, setState] = useState(idleState);
   const sessionRef = useRef(null);
   const requestRef = useRef(null);
   const transcriptHandlerRef = useRef(onTranscript);
+  const languageRef = useRef(language);
 
   useEffect(() => {
     transcriptHandlerRef.current = onTranscript;
   }, [onTranscript]);
+
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
   const transcribeRecording = useCallback(async (blob) => {
     if (blob.size === 0) {
@@ -48,7 +57,11 @@ export default function useVoiceTranscription({ getStream, onTranscript }) {
     requestRef.current = controller;
     setState({ status: "transcribing", error: null, result: null });
     try {
-      const result = await transcribeAudio({ audio: blob, signal: controller.signal });
+      const result = await transcribeAudio({
+        audio: blob,
+        language: languageRef.current,
+        signal: controller.signal,
+      });
       transcriptHandlerRef.current(result.text);
       setState({ status: "ready", error: null, result });
     } catch (error) {

@@ -36,6 +36,31 @@ test("transcription sends the audio blob without JSON conversion", async () => {
   assert.equal(result.language, "id");
 });
 
+test("transcription sends the chosen language in the query", async () => {
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(url);
+    return new Response(
+      JSON.stringify({
+        text: "Halo.",
+        language: "id",
+        language_probability: 0,
+        audio_duration_ms: 1200,
+        processing_duration_ms: 300,
+        model: "groq/whisper-large-v3-turbo",
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+  const audio = new Blob(["audio"], { type: "audio/webm" });
+
+  await transcribeAudio({ audio, language: "id" });
+  await transcribeAudio({ audio, language: "auto" });
+
+  const endpoint = "http://127.0.0.1:8000/v1/audio/transcriptions";
+  assert.deepEqual(urls, [`${endpoint}?language=id`, `${endpoint}?language=auto`]);
+});
+
 test("transcription exposes the safe API error message", async () => {
   globalThis.fetch = async () =>
     new Response(

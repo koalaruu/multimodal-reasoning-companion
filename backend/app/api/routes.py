@@ -3,9 +3,17 @@
 from __future__ import annotations
 
 from io import BytesIO
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from starlette.concurrency import run_in_threadpool
 
 from backend.app.api.schemas import (
@@ -25,7 +33,9 @@ from backend.app.perception.speech_to_text import (
     AudioTranscriber,
     InvalidAudioError,
     NoSpeechDetectedError,
+    TranscriberRateLimitedError,
     TranscriberUnavailableError,
+    UnsupportedLanguageError,
 )
 from backend.app.schemas import (
     SessionReview,
@@ -78,6 +88,7 @@ def _audio_error(status_code: int, code: str, message: str) -> HTTPException:
 async def transcribe_audio(
     request: Request,
     transcriber: Annotated[AudioTranscriber, Depends(get_audio_transcriber)],
+    language: Annotated[Literal["auto", "en", "id"] | None, Query()] = None,
 ) -> TranscriptionResponse:
     media_type = (
         request.headers.get("content-type", "").partition(";")[0].strip().lower()
@@ -126,7 +137,7 @@ async def transcribe_audio(
             )
         audio.seek(0)
         try:
-            result = await run_in_threadpool(transcriber.transcribe, audio)
+            result = await run_in_threadpool(transcriber.transcribe, audio, language)
         except AudioTooLongError as error:
             raise _audio_error(
                 413,
@@ -145,11 +156,23 @@ async def transcribe_audio(
                 "no_speech_detected",
                 "No speech was detected in the recording.",
             ) from error
+        except UnsupportedLanguageError as error:
+            raise _audio_error(
+                422,
+                "unsupported_language",
+                "The configured speech model cannot transcribe this language.",
+            ) from error
+        except TranscriberRateLimitedError as error:
+            raise _audio_error(
+                429,
+                "transcriber_rate_limited",
+                "The transcription limit was reached. Wait a minute, then record again.",
+            ) from error
         except TranscriberUnavailableError as error:
             raise _audio_error(
                 503,
                 "transcriber_unavailable",
-                "Local transcription is unavailable.",
+                "Transcription is unavailable.",
             ) from error
 
     return TranscriptionResponse(
