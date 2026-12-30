@@ -14,6 +14,7 @@ from backend.app.perception.speech_to_text import (
     NoSpeechDetectedError,
     TranscriptionResult,
 )
+from eval import run_stt_cases
 from eval.run_stt_cases import main
 from eval.stt_evaluation import (
     PublicAudioCache,
@@ -178,3 +179,29 @@ def test_groq_benchmark_rejects_local_recordings(tmp_path: Path, capsys) -> None
     assert main(["--cases", str(manifest), "--provider", "groq", "--output", str(output)]) == 1
     assert "only accepts public HTTPS fixtures" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_local_benchmark_can_swap_in_another_whisper_model(
+    tmp_path: Path, monkeypatch
+) -> None:
+    loaded = {}
+
+    class RecordingTranscriber:
+        def __init__(self, **settings) -> None:
+            loaded.update(settings)
+
+    monkeypatch.setattr(run_stt_cases, "FasterWhisperTranscriber", RecordingTranscriber)
+    monkeypatch.setattr(run_stt_cases, "_print_report", lambda report: None)
+    monkeypatch.setattr(
+        run_stt_cases,
+        "evaluate_stt_dataset",
+        lambda dataset, transcriber, provider, system_under_test: system_under_test,
+    )
+    output = tmp_path / "report.json"
+
+    assert main(["--whisper-model", "models/whisper-base-id", "--output", str(output)]) == 0
+
+    pinned = load_stt_dataset().model
+    assert loaded["model_name"] == "models/whisper-base-id"
+    assert loaded["compute_type"] == pinned.compute_type
+    assert json.loads(output.read_text(encoding="utf-8"))["name"] == "models/whisper-base-id"

@@ -156,6 +156,12 @@ Pick a language whenever the answer uses one. Auto-detect can mistake accented E
 For an Indonesian-only demo that allows cloud audio, the [Indonesian pilot](#indonesian-stt-pilot)
 favored Groq Turbo with `GROQ_STT_LANGUAGE=id` on the sampled clips.
 
+**Fine-tuning a local model.** [`training/finetune_whisper_colab.ipynb`](training/finetune_whisper_colab.ipynb) trains `whisper-base` on public Indonesian and English speech with a free Google Colab GPU, compares it with the original model, and downloads it in Faster-Whisper format. `base` is smaller and faster than the default `small`; training aims to recover the accuracy it loses. Unzip the result to `models/whisper-base-id` (ignored by Git) and set `WHISPER_MODEL=models/whisper-base-id`. The notebook has no effect on Groq, which only runs its own Whisper models. Its training data is read speech and leaves out NSS-ID, so the [Indonesian pilot](#indonesian-stt-pilot) stays an independent check:
+
+```powershell
+python -m eval.run_stt_cases --cases eval/stt_cases_id.json --whisper-model models/whisper-base-id --output eval/results/stt-id-finetuned.json
+```
+
 ### Optional Groq replies
 
 The project uses the official `groq` Python SDK and defaults to the production `openai/gpt-oss-20b` model for low-latency wording with strict JSON Schema output. `openai/gpt-oss-120b` is the supported higher-capacity alternative. Copy `.env.example` to `.env` and fill in `GROQ_API_KEY`; the backend loads it at startup with no third-party dependency. Exported shell variables override the file.
