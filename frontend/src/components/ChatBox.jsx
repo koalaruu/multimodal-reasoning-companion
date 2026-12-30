@@ -1,5 +1,29 @@
 import { useEffect, useRef } from "react";
 
+const LIVE_TEXT_LABELS = {
+  recording: "Live text (draft)",
+  transcribing: "Live text (preparing the final version...)",
+  error: "Transcription failed, but the live text was kept",
+};
+
+function LiveText({ live, status, disabled, onAccept }) {
+  const label = LIVE_TEXT_LABELS[status];
+  if (!label || (!live.text && (status !== "recording" || live.status !== "on"))) {
+    return null;
+  }
+  return (
+    <div className="live-text">
+      <strong>{label}</strong>
+      <p>{live.text || "Listening..."}</p>
+      {status === "error" && (
+        <button className="secondary-button" type="button" onClick={onAccept} disabled={disabled}>
+          Use this text
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function ChatBox({
   title = "Interview practice",
   messages,
@@ -10,6 +34,9 @@ export default function ChatBox({
   openingBusy = false,
   hasFailedAnswer = false,
   ended,
+  liveText,
+  voiceStatus,
+  onAcceptLiveText,
 }) {
   const messageListRef = useRef(null);
 
@@ -92,6 +119,12 @@ export default function ChatBox({
           }
           rows="4"
           disabled={sending || openingBusy || ended}
+        />
+        <LiveText
+          live={liveText}
+          status={voiceStatus}
+          disabled={sending || openingBusy || ended}
+          onAccept={onAcceptLiveText}
         />
         <div className="form-footer">
           <span>{draft.length} characters</span>

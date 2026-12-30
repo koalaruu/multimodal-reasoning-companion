@@ -284,7 +284,9 @@ Speech-to-text is a separate, explicit path:
 
 The backend serializes model inference to avoid concurrent CPU and memory spikes. Errors such as unsupported media, silence, missing runtime, or model failure are returned as safe status messages; text input remains available.
 
-This endpoint is clip-based rather than streaming: no audio is uploaded until recording stops. Near-real-time partial transcripts would require a separate WebSocket/chunking protocol, incremental decoding, cancellation, and backpressure; it is not simulated by repeatedly calling the batch endpoint.
+This endpoint is clip-based rather than streaming: the backend receives no audio until recording stops.
+
+**Live text (opt-in).** **Show live text while I speak** displays draft words below **Your answer** during recording, using the browser's Web Speech API on the same microphone track. It is off by default, needs Bahasa Indonesia or English to be selected, and is unavailable in browsers without that API. While it is on, the browser may send audio to its own speech service (Google in Chrome). The draft never enters the answer on its own: the configured STT provider's transcript replaces it. If that transcription fails, **Use this text** keeps the draft instead of losing the answer. A speech-service failure does not stop the recording.
 
 ## Local visual perception
 
@@ -740,7 +742,8 @@ This is an integration benchmark, not evidence of demographic fairness, webcam r
 - Groq receives candidate text only when an API key is configured and the selected action is eligible. Review Groq's data handling terms before using real interview content.
 - Logs contain reply source and fallback reason; review failures may also include the exception class and HTTP status. Candidate text, prompts, response bodies, API keys, audio, and exception messages are excluded.
 - Voice-activity samples remain in browser memory and are never recorded by the timing path.
-- Voice-answer recording requires a separate explicit click. The clip is sent only to local FastAPI, bounded by size and decoded duration, processed in memory, and not persisted.
+- Voice-answer recording requires a separate explicit click. The clip is sent to local FastAPI, bounded by size, processed in memory, and not persisted there. With `STT_PROVIDER=groq`, FastAPI uploads it to Groq.
+- Live text is a separate opt-in. While it is on, the browser may stream microphone audio to its own speech service (Google in Chrome) during recording, whichever STT provider is configured.
 - Microphone denial or transcription failure leaves the complete text workflow available.
 - Missing audio is represented as `unavailable`, never as silence or a neutral psychological state.
 - Text heuristics, audio energy, transcripts, and facial blendshapes do **not** measure stress, focus, mood, honesty, personality, competence, or hiring suitability.
