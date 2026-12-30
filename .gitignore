@@ -11,3 +11,5 @@ frontend/dist/
 # Local STT recordings are personal audio; only the generated dataset is kept.
 eval/recordings/
 eval/stt_cases_local.json
+# Fine-tuned speech models are downloaded from Colab, not versioned.
+/models/

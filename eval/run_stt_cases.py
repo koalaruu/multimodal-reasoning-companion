@@ -69,6 +69,10 @@ def main(argv: list[str] | None = None) -> int:
         default="whisper-large-v3-turbo",
     )
     parser.add_argument(
+        "--whisper-model",
+        help="local model name or folder to use instead of the one pinned in --cases",
+    )
+    parser.add_argument(
         "--enforce-target",
         action="store_true",
         help="exit non-zero when held-out acceptance is not met",
@@ -108,13 +112,17 @@ def main(argv: list[str] | None = None) -> int:
             "language": dataset.model.language,
         }
     else:
+        model = dataset.model
+        if args.whisper_model:
+            model = model.model_copy(update={"name": args.whisper_model})
         transcriber = FasterWhisperTranscriber(
-            model_name=dataset.model.name,
-            device=dataset.model.device,
-            compute_type=dataset.model.compute_type,
-            language=dataset.model.language,
-            max_audio_seconds=dataset.model.max_audio_seconds,
+            model_name=model.name,
+            device=model.device,
+            compute_type=model.compute_type,
+            language=model.language,
+            max_audio_seconds=model.max_audio_seconds,
         )
+        system = model.model_dump(mode="json")
     provider = PublicAudioCache(dataset, args.cache_dir)
     report = evaluate_stt_dataset(dataset, transcriber, provider, system_under_test=system)
     _write_report(report, args.output)
