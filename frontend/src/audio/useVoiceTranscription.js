@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { transcribeAudio } from "../services/interviewApi.js";
+import {
+  getSpeechRecognition,
+  liveTextSupport,
+  startLiveTranscript,
+} from "./liveTranscript.js";
 
 const MAX_RECORDING_MS = 60_000;
 const PREFERRED_MIME_TYPES = [
@@ -11,6 +16,10 @@ const PREFERRED_MIME_TYPES = [
 
 function idleState() {
   return { status: "idle", error: null, result: null };
+}
+
+function idleLive() {
+  return { status: "off", text: "" };
 }
 
 function recorderOptions() {
@@ -27,9 +36,13 @@ function recorderOptions() {
 export default function useVoiceTranscription({
   getStream,
   language,
+  liveTextEnabled = false,
   onTranscript,
 }) {
   const [state, setState] = useState(idleState);
+  // status: off | on | unavailable
+  const [live, setLive] = useState(idleLive);
+  const liveRef = useRef(null);
   const sessionRef = useRef(null);
   const requestRef = useRef(null);
   const transcriptHandlerRef = useRef(onTranscript);
@@ -62,6 +75,9 @@ export default function useVoiceTranscription({
         language: languageRef.current,
         signal: controller.signal,
       });
+      liveRef.current?.cancel();
+      liveRef.current = null;
+      setLive((current) => ({ ...current, text: "" }));
       transcriptHandlerRef.current(result.text);
       setState({ status: "ready", error: null, result });
     } catch (error) {
@@ -78,6 +94,27 @@ export default function useVoiceTranscription({
       if (requestRef.current === controller) requestRef.current = null;
     }
   }, []);
+
+  const startLive = useCallback(
+    (stream) => {
+      liveRef.current?.cancel();
+      liveRef.current = null;
+      if (!liveTextEnabled || liveTextSupport(language) !== "available") {
+        setLive(idleLive());
+        return;
+      }
+      setLive({ status: "on", text: "" });
+      liveRef.current = startLiveTranscript({
+        Recognition: getSpeechRecognition(),
+        language,
+        track: stream.getAudioTracks()[0],
+        onText: (text) => setLive((current) => ({ ...current, text })),
+        onUnavailable: () =>
+          setLive((current) => ({ ...current, status: "unavailable" })),
+      });
+    },
+    [language, liveTextEnabled],
+  );
 
   const startRecording = useCallback(() => {
     if (sessionRef.current || state.status === "transcribing") return;
@@ -122,6 +159,7 @@ export default function useVoiceTranscription({
     };
     session.finish = () => {
       if (session.cancelled || recorder.state === "inactive") return;
+      liveRef.current?.stop();
       setState({ status: "transcribing", error: null, result: null });
       recorder.stop();
     };
@@ -132,6 +170,7 @@ export default function useVoiceTranscription({
       session.cancelled = true;
       clearTimeout(session.timer);
       sessionRef.current = null;
+      liveRef.current?.stop();
       setState({
         status: "error",
         error: "Recording failed before transcription started.",
@@ -153,6 +192,7 @@ export default function useVoiceTranscription({
       sessionRef.current = session;
       session.timer = setTimeout(session.finish, MAX_RECORDING_MS);
       setState({ status: "recording", error: null, result: null });
+      startLive(stream);
     } catch {
       setState({
         status: "error",
@@ -160,7 +200,7 @@ export default function useVoiceTranscription({
         result: null,
       });
     }
-  }, [getStream, state.status, transcribeRecording]);
+  }, [getStream, startLive, state.status, transcribeRecording]);
 
   const stopAndTranscribe = useCallback(() => {
     sessionRef.current?.finish();
@@ -176,14 +216,26 @@ export default function useVoiceTranscription({
     }
     requestRef.current?.abort();
     requestRef.current = null;
+    liveRef.current?.cancel();
+    liveRef.current = null;
+    setLive(idleLive());
     setState(idleState());
   }, []);
+
+  // Keeps a failed transcription from costing the candidate the whole answer.
+  const acceptLiveText = useCallback(() => {
+    if (state.status !== "error" || !live.text) return;
+    transcriptHandlerRef.current(live.text);
+    cancel();
+  }, [cancel, live.text, state.status]);
 
   useEffect(() => cancel, [cancel]);
 
   return {
+    acceptLiveText,
     cancel,
     error: state.error,
+    live,
     result: state.result,
     startRecording,
     status: state.status,

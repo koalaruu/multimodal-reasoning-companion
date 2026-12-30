@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import useAudioActivity from "./audio/useAudioActivity.js";
 import useVoiceTranscription from "./audio/useVoiceTranscription.js";
+import { loadLiveTextEnabled, saveLiveTextEnabled } from "./audio/liveTranscript.js";
 import { loadVoiceLanguage, saveVoiceLanguage } from "./audio/voiceLanguage.js";
 import useVisualPerception from "./vision/useVisualPerception.js";
 import { isCameraActive } from "./vision/visualObservation.js";
@@ -61,10 +62,12 @@ export default function App() {
   const mainRef = useRef(null);
   const turnInFlight = useRef(false);
   const [voiceLanguage, setVoiceLanguage] = useState(() => loadVoiceLanguage());
+  const [liveTextEnabled, setLiveTextEnabled] = useState(() => loadLiveTextEnabled());
   const audio = useAudioActivity();
   const voice = useVoiceTranscription({
     getStream: audio.getStream,
     language: voiceLanguage,
+    liveTextEnabled,
     onTranscript: (transcript) => {
       setDraft((current) =>
         [current.trim(), transcript.trim()].filter(Boolean).join(" "),
@@ -93,6 +96,11 @@ export default function App() {
   function handleVoiceLanguageChange(language) {
     setVoiceLanguage(language);
     saveVoiceLanguage(language);
+  }
+
+  function handleLiveTextChange(enabled) {
+    setLiveTextEnabled(enabled);
+    saveLiveTextEnabled(enabled);
   }
 
   function navigateTo(view) {
@@ -324,6 +332,9 @@ export default function App() {
               sending={sending}
               ended={ended}
               hasFailedAnswer={!!failedMessage}
+              liveText={voice.live}
+              voiceStatus={voice.status}
+              onAcceptLiveText={voice.acceptLiveText}
             />
             <aside className="sensor-column" aria-label="Optional perception controls">
               <div className="column-label"><span>LIVE PERCEPTION</span><span>OPT-IN</span></div>
@@ -342,6 +353,9 @@ export default function App() {
                 onStartRecording={voice.startRecording}
                 onStopAndTranscribe={voice.stopAndTranscribe}
                 onVoiceLanguageChange={handleVoiceLanguageChange}
+                onLiveTextChange={handleLiveTextChange}
+                liveTextEnabled={liveTextEnabled}
+                liveTextStatus={voice.live.status}
                 voiceDisabled={sending || openingBusy || ended}
                 voiceError={voice.error}
                 voiceLanguage={voiceLanguage}

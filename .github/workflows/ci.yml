@@ -75,6 +75,10 @@ jobs:
         working-directory: frontend
         run: npm run test:messages
 
+      - name: Test live text lifecycle in Chrome
+        working-directory: frontend
+        run: npm run test:live
+
       - name: Test audio turn evaluator
         run: node --test eval/audio_evaluation.test.js
 

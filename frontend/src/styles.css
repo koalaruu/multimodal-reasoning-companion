@@ -176,6 +176,12 @@ dd { margin: 0; color: #495673; font-size: 0.74rem; font-weight: 600; overflow-w
 .audio-actions button { padding: 8px 6px; font-size: 0.64rem; }
 .voice-language { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; color: #515d79; font-size: 0.68rem; }
 .voice-language select { min-width: 0; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; color: inherit; background: #fff; font: inherit; }
+.live-text-toggle { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: #515d79; font-size: 0.68rem; }
+.live-text-toggle input { flex-shrink: 0; margin: 0; accent-color: var(--accent); }
+.live-text { margin-top: 10px; padding: 11px 14px; border: 1px dashed #cfd0ee; border-radius: 9px; background: #fcfbff; }
+.live-text strong { display: block; color: #655f9e; font-size: 0.65rem; font-weight: 600; }
+.live-text p { max-height: 110px; overflow: auto; margin: 5px 0 0; color: var(--muted); font-size: 0.8rem; line-height: 1.6; overflow-wrap: anywhere; }
+.live-text button { margin-top: 9px; padding: 8px 12px; font-size: 0.68rem; }
 .voice-language-hint { margin: 6px 0 0; color: var(--muted); font-size: 0.65rem; line-height: 1.5; }
 .voice-state { padding: 9px 11px; border-radius: 7px; color: #758098; background: #f5f6fa; }
 .voice-state strong, .voice-state small { display: block; font-size: 0.65rem; line-height: 1.5; }

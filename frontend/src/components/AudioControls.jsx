@@ -1,4 +1,12 @@
+import { liveTextSupport } from "../audio/liveTranscript.js";
 import { VOICE_LANGUAGES, formatDetectedLanguage } from "../audio/voiceLanguage.js";
+
+const LIVE_TEXT_HINTS = {
+  available:
+    "While you record, audio also goes to your browser's speech service (Google in Chrome). The final answer still comes from the transcription.",
+  "language-required": "Choose Bahasa Indonesia or English to use live text.",
+  unsupported: "This browser does not support live text.",
+};
 
 const VOICE_LABELS = {
   idle: "Voice answer ready",
@@ -21,6 +29,9 @@ export default function AudioControls({
   onStartRecording,
   onStopAndTranscribe,
   onVoiceLanguageChange,
+  onLiveTextChange,
+  liveTextEnabled,
+  liveTextStatus,
   voiceDisabled,
   voiceError,
   voiceLanguage,
@@ -31,6 +42,7 @@ export default function AudioControls({
   const requesting = observation.permission === "requesting";
   const recording = voiceStatus === "recording";
   const transcribing = voiceStatus === "transcribing";
+  const liveSupport = liveTextSupport(voiceLanguage);
 
   return (
     <section className="audio-panel" aria-labelledby="audio-heading">
@@ -72,7 +84,7 @@ export default function AudioControls({
           <select
             value={voiceLanguage}
             onChange={(event) => onVoiceLanguageChange(event.target.value)}
-            disabled={transcribing}
+            disabled={recording || transcribing}
           >
             {VOICE_LANGUAGES.map(({ id, label }) => (
               <option key={id} value={id}>{label}</option>
@@ -81,6 +93,19 @@ export default function AudioControls({
         </label>
         <p className="voice-language-hint">
           Choose one language for the most accurate transcript.
+        </p>
+        <label className="live-text-toggle">
+          <input
+            type="checkbox"
+            checked={liveTextEnabled && liveSupport === "available"}
+            onChange={(event) => onLiveTextChange(event.target.checked)}
+            disabled={liveSupport !== "available" || recording || transcribing}
+            aria-describedby="live-text-hint"
+          />
+          <span>Show live text while I speak</span>
+        </label>
+        <p className="voice-language-hint" id="live-text-hint">
+          {LIVE_TEXT_HINTS[liveSupport]}
         </p>
       </div>
 
@@ -106,11 +131,16 @@ export default function AudioControls({
               {formatDetectedLanguage(voiceResult)}.
             </small>
           )}
+          {recording && liveTextStatus === "unavailable" && (
+            <small>Live text stopped working. Your recording continues.</small>
+          )}
           {voiceResult && (
             <small className="stt-privacy-note">
               {voiceResult.model?.startsWith("groq/")
                 ? "Audio was uploaded to Groq for transcription."
                 : "Audio was transcribed on this device."}
+              {liveTextStatus !== "off" &&
+                " Live text used your browser's speech service."}
             </small>
           )}
         </div>
