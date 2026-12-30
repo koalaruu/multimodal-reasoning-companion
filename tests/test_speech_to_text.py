@@ -15,8 +15,10 @@ from backend.app.perception.speech_to_text import (
     FasterWhisperTranscriber,
     GroqWhisperTranscriber,
     NoSpeechDetectedError,
+    TranscriberRateLimitedError,
     TranscriberUnavailableError,
     TranscriptionResult,
+    UnsupportedLanguageError,
     create_transcriber,
 )
 from backend.app.service import InterviewService
@@ -48,9 +50,13 @@ class FakeModel:
 class CapturingTranscriber:
     def __init__(self) -> None:
         self.payload: bytes | None = None
+        self.language: str | None = None
 
-    def transcribe(self, audio: BinaryIO) -> TranscriptionResult:
+    def transcribe(
+        self, audio: BinaryIO, language: str | None = None
+    ) -> TranscriptionResult:
         self.payload = audio.read()
+        self.language = language
         return TranscriptionResult(
             text="I built a classifier.",
             language="en",
@@ -62,8 +68,17 @@ class CapturingTranscriber:
 
 
 class UnavailableTranscriber:
-    def transcribe(self, audio: BinaryIO) -> TranscriptionResult:
+    def transcribe(
+        self, audio: BinaryIO, language: str | None = None
+    ) -> TranscriptionResult:
         raise TranscriberUnavailableError("private runtime details")
+
+
+class RateLimitedTranscriber:
+    def transcribe(
+        self, audio: BinaryIO, language: str | None = None
+    ) -> TranscriptionResult:
+        raise TranscriberRateLimitedError("private organization details")
 
 
 def test_faster_whisper_adapter_consumes_segments_and_reuses_model() -> None:
@@ -242,9 +257,99 @@ def test_audio_endpoint_hides_transcriber_failure_details() -> None:
     assert response.status_code == 503
     assert response.json()["detail"] == {
         "code": "transcriber_unavailable",
-        "message": "Local transcription is unavailable.",
+        "message": "Transcription is unavailable.",
     }
     assert "private runtime details" not in response.text
+
+
+def test_audio_endpoint_reports_rate_limit_without_provider_details() -> None:
+    with TestClient(
+        create_app(InterviewService(), audio_transcriber=RateLimitedTranscriber())
+    ) as client:
+        response = client.post(
+            "/v1/audio/transcriptions",
+            content=b"audio",
+            headers={"Content-Type": "audio/webm"},
+        )
+
+    assert response.status_code == 429
+    assert response.json()["detail"]["code"] == "transcriber_rate_limited"
+    assert "private organization details" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [("", None), ("?language=auto", "auto"), ("?language=en", "en"), ("?language=id", "id")],
+)
+def test_audio_endpoint_forwards_the_requested_language(
+    query: str, expected: str | None
+) -> None:
+    transcriber = CapturingTranscriber()
+    with TestClient(
+        create_app(InterviewService(), audio_transcriber=transcriber)
+    ) as client:
+        response = client.post(
+            f"/v1/audio/transcriptions{query}",
+            content=b"audio",
+            headers={"Content-Type": "audio/webm"},
+        )
+
+    assert response.status_code == 200
+    assert transcriber.language == expected
+
+
+def test_audio_endpoint_rejects_an_unknown_language() -> None:
+    transcriber = CapturingTranscriber()
+    with TestClient(
+        create_app(InterviewService(), audio_transcriber=transcriber)
+    ) as client:
+        response = client.post(
+            "/v1/audio/transcriptions?language=fr",
+            content=b"audio",
+            headers={"Content-Type": "audio/webm"},
+        )
+
+    assert response.status_code == 422
+    assert transcriber.payload is None
+
+
+def _local_transcriber(model: FakeModel, **kwargs: object) -> FasterWhisperTranscriber:
+    return FasterWhisperTranscriber(
+        model_factory=lambda *_args, **_kwargs: model,
+        audio_decoder=lambda *_args, **_kwargs: [0.0] * 16_000,
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    ("configured", "requested", "expected"),
+    [
+        ("id", None, "id"),
+        ("id", "en", "en"),
+        ("id", "auto", None),
+        (None, "id", "id"),
+    ],
+)
+def test_local_request_language_overrides_configuration(
+    configured: str | None, requested: str | None, expected: str | None
+) -> None:
+    model = FakeModel(["hello"])
+    _local_transcriber(model, language=configured).transcribe(
+        BytesIO(b"audio"), requested
+    )
+
+    assert model.calls[0][1]["language"] == expected
+
+
+def test_english_only_model_rejects_an_indonesian_request() -> None:
+    model = FakeModel(["hello"])
+    transcriber = _local_transcriber(model, model_name="base.en", language="en")
+
+    with pytest.raises(UnsupportedLanguageError):
+        transcriber.transcribe(BytesIO(b"audio"), "id")
+    transcriber.transcribe(BytesIO(b"audio"), "auto")
+
+    assert [call[1]["language"] for call in model.calls] == ["en"]
 
 
 # --- Groq Whisper STT provider tests ---
@@ -289,6 +394,55 @@ def test_groq_whisper_transcribes_audio() -> None:
     assert result.audio_duration_ms == 3_500
     assert result.model == "groq/whisper-large-v3-turbo"
     assert result.processing_duration_ms >= 0
+
+
+@pytest.mark.parametrize(
+    ("configured", "requested", "sent"),
+    [
+        ("id", None, "id"),
+        ("id", "en", "en"),
+        ("id", "auto", None),
+        (None, "id", "id"),
+    ],
+)
+def test_groq_request_language_overrides_configuration(
+    configured: str | None, requested: str | None, sent: str | None
+) -> None:
+    client = FakeGroqClient(SimpleNamespace(text="halo", language="Indonesian"))
+    GroqWhisperTranscriber(
+        api_key="test-key", language=configured, client=client
+    ).transcribe(BytesIO(b"audio"), requested)
+
+    assert client.audio.transcriptions.calls[0].get("language") == sent
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [("English", "en"), ("Indonesian", "id"), ("Malay", "malay")],
+)
+def test_groq_language_names_become_codes(reported: str, expected: str) -> None:
+    result = GroqWhisperTranscriber(
+        api_key="test-key",
+        client=FakeGroqClient(SimpleNamespace(text="halo", language=reported)),
+    ).transcribe(BytesIO(b"audio"))
+
+    assert result.language == expected
+
+
+def test_groq_whisper_maps_http_429_to_rate_limited() -> None:
+    class RateLimitError(Exception):
+        status_code = 429
+
+    class LimitedTranscriptions:
+        def create(self, **kwargs):
+            raise RateLimitError("limit reached for organization org_private")
+
+    client = SimpleNamespace(audio=SimpleNamespace(transcriptions=LimitedTranscriptions()))
+    transcriber = GroqWhisperTranscriber(api_key="test-key", client=client)
+
+    with pytest.raises(TranscriberRateLimitedError) as caught:
+        transcriber.transcribe(BytesIO(b"audio"))
+    assert "org_private" not in str(caught.value)
 
 
 def test_groq_whisper_rejects_empty_audio() -> None:

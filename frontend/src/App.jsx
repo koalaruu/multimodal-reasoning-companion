@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import useAudioActivity from "./audio/useAudioActivity.js";
 import useVoiceTranscription from "./audio/useVoiceTranscription.js";
+import { loadVoiceLanguage, saveVoiceLanguage } from "./audio/voiceLanguage.js";
 import useVisualPerception from "./vision/useVisualPerception.js";
 import { isCameraActive } from "./vision/visualObservation.js";
 import AudioControls from "./components/AudioControls.jsx";
@@ -59,9 +60,11 @@ export default function App() {
   const [activeView, setActiveView] = useState("practice");
   const mainRef = useRef(null);
   const turnInFlight = useRef(false);
+  const [voiceLanguage, setVoiceLanguage] = useState(() => loadVoiceLanguage());
   const audio = useAudioActivity();
   const voice = useVoiceTranscription({
     getStream: audio.getStream,
+    language: voiceLanguage,
     onTranscript: (transcript) => {
       setDraft((current) =>
         [current.trim(), transcript.trim()].filter(Boolean).join(" "),
@@ -86,6 +89,11 @@ export default function App() {
     target_role: targetRole.trim() || null,
     job_description: jobDescription.trim() || null,
   };
+
+  function handleVoiceLanguageChange(language) {
+    setVoiceLanguage(language);
+    saveVoiceLanguage(language);
+  }
 
   function navigateTo(view) {
     setActiveView(view);
@@ -333,8 +341,10 @@ export default function App() {
                 onDisable={handleDisableMicrophone}
                 onStartRecording={voice.startRecording}
                 onStopAndTranscribe={voice.stopAndTranscribe}
+                onVoiceLanguageChange={handleVoiceLanguageChange}
                 voiceDisabled={sending || openingBusy || ended}
                 voiceError={voice.error}
+                voiceLanguage={voiceLanguage}
                 voiceResult={voice.result}
                 voiceStatus={voice.status}
               />

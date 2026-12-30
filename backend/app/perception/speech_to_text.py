@@ -11,6 +11,8 @@ from typing import Any, BinaryIO, Protocol, Self
 
 _SAMPLE_RATE = 16_000
 _SUPPORTED_LANGUAGES = frozenset({"en", "id"})
+# Groq reports the language by English name instead of by code.
+_LANGUAGE_CODES = {"english": "en", "indonesian": "id"}
 
 
 def _normalize_language(language: str | None) -> str | None:
@@ -22,12 +24,25 @@ def _normalize_language(language: str | None) -> str | None:
     return normalized
 
 
+def _resolve_language(requested: str | None, configured: str | None) -> str | None:
+    """Prefer the language chosen for this clip over the configured default."""
+    return configured if requested is None else _normalize_language(requested)
+
+
 class TranscriptionError(RuntimeError):
     """Base error safe for transport-level mapping."""
 
 
 class TranscriberUnavailableError(TranscriptionError):
     """The optional runtime or model is unavailable."""
+
+
+class TranscriberRateLimitedError(TranscriberUnavailableError):
+    """The cloud provider refused the request because its quota is used up."""
+
+
+class UnsupportedLanguageError(TranscriptionError):
+    """The configured model cannot transcribe the requested language."""
 
 
 class InvalidAudioError(TranscriptionError):
@@ -53,8 +68,14 @@ class TranscriptionResult:
 
 
 class AudioTranscriber(Protocol):
-    def transcribe(self, audio: BinaryIO) -> TranscriptionResult:
-        """Transcribe one seekable in-memory audio stream."""
+    def transcribe(
+        self, audio: BinaryIO, language: str | None = None
+    ) -> TranscriptionResult:
+        """Transcribe one seekable in-memory audio stream.
+
+        ``language`` is ``auto``, ``en``, or ``id``; ``None`` keeps the
+        configured default.
+        """
 
 
 class FasterWhisperTranscriber:
@@ -161,8 +182,19 @@ class FasterWhisperTranscriber:
         except Exception as error:
             raise InvalidAudioError("audio could not be decoded") from error
 
-    def transcribe(self, audio: BinaryIO) -> TranscriptionResult:
+    def _clip_language(self, requested: str | None) -> str | None:
+        language = _resolve_language(requested, self._language)
+        if not self._model_name.endswith(".en"):
+            return language
+        if language not in {None, "en"}:
+            raise UnsupportedLanguageError("the configured model is English-only")
+        return "en"
+
+    def transcribe(
+        self, audio: BinaryIO, language: str | None = None
+    ) -> TranscriptionResult:
         started_at = perf_counter()
+        clip_language = self._clip_language(language)
         samples = self._decode(audio)
         audio_duration_seconds = len(samples) / _SAMPLE_RATE
         if audio_duration_seconds > self._max_audio_seconds:
@@ -175,7 +207,7 @@ class FasterWhisperTranscriber:
             with self._inference_lock:
                 segments, info = model.transcribe(
                     samples,
-                    language=self._language,
+                    language=clip_language,
                     beam_size=1,
                     vad_filter=True,
                     condition_on_previous_text=False,
@@ -191,10 +223,10 @@ class FasterWhisperTranscriber:
 
         probability = float(getattr(info, "language_probability", 0.0))
         probability = min(1.0, max(0.0, probability))
-        language = str(getattr(info, "language", None) or self._language or "unknown")
+        detected = str(getattr(info, "language", None) or clip_language or "unknown")
         return TranscriptionResult(
             text=text,
-            language=language,
+            language=detected,
             language_probability=probability,
             audio_duration_ms=round(audio_duration_seconds * 1_000),
             processing_duration_ms=round((perf_counter() - started_at) * 1_000),
@@ -275,8 +307,11 @@ class GroqWhisperTranscriber:
         self._client = Groq(api_key=self._api_key, timeout=self._timeout, max_retries=0)
         return self._client
 
-    def transcribe(self, audio: BinaryIO) -> TranscriptionResult:
+    def transcribe(
+        self, audio: BinaryIO, language: str | None = None
+    ) -> TranscriptionResult:
         started_at = perf_counter()
+        clip_language = _resolve_language(language, self._language)
         audio_bytes = audio.read()
         if not audio_bytes:
             raise NoSpeechDetectedError("audio body is empty")
@@ -293,10 +328,14 @@ class GroqWhisperTranscriber:
                 "response_format": "verbose_json",
                 "temperature": 0.0,
             }
-            if self._language is not None:
-                kwargs["language"] = self._language
+            if clip_language is not None:
+                kwargs["language"] = clip_language
             response = client.audio.transcriptions.create(**kwargs)
         except Exception as error:
+            if getattr(error, "status_code", None) == 429:
+                raise TranscriberRateLimitedError(
+                    "Groq STT rate limit reached"
+                ) from error
             msg = str(error).lower()
             if "timeout" in msg or "timed out" in msg:
                 raise TranscriberUnavailableError("Groq STT request timed out") from error
@@ -308,14 +347,16 @@ class GroqWhisperTranscriber:
         if not text:
             raise NoSpeechDetectedError("no speech was detected by Groq")
 
-        language = str(getattr(response, "language", None) or self._language or "unknown")
+        reported = str(
+            getattr(response, "language", None) or clip_language or "unknown"
+        ).lower()
         probability = float(getattr(response, "language_probability", 0.0))
         probability = min(1.0, max(0.0, probability))
         duration = float(getattr(response, "duration", 0.0))
 
         return TranscriptionResult(
             text=text,
-            language=language,
+            language=_LANGUAGE_CODES.get(reported, reported),
             language_probability=probability,
             audio_duration_ms=round(duration * 1_000),
             processing_duration_ms=round((perf_counter() - started_at) * 1_000),

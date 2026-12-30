@@ -112,8 +112,9 @@ export async function submitInterviewTurn({
   return result;
 }
 
-export async function transcribeAudio({ audio, signal }) {
-  const response = await fetch(`${API_BASE_URL}/v1/audio/transcriptions`, {
+export async function transcribeAudio({ audio, language, signal }) {
+  const query = language ? `?language=${encodeURIComponent(language)}` : "";
+  const response = await fetch(`${API_BASE_URL}/v1/audio/transcriptions${query}`, {
     method: "POST",
     headers: { "Content-Type": audio.type || "audio/webm" },
     body: audio,

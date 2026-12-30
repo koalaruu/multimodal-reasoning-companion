@@ -145,11 +145,13 @@ $env:GROQ_STT_TIMEOUT_SECONDS = "30"
 
 `whisper-large-v3-turbo` is faster and cheaper ($0.04/hour) but has a higher documented WER (12%). `whisper-large-v3` is more accurate (WER 10.3%) but slower ($0.111/hour). Both support multilingual transcription.
 
-Groq free tier accepts files up to 25 MiB and bills a minimum of 10 seconds per request. Audio is uploaded to `api.groq.com`; transcript and language metadata are returned. `create_app()` loads a repo-root `.env` file at startup through `backend/app/env_loader.py`; variables already set in the process environment take precedence.
+Groq free tier accepts files up to 25 MiB and bills a minimum of 10 seconds per request. When Groq's request limit is reached, the endpoint returns HTTP `429` with code `transcriber_rate_limited` and the recording must be made again. Audio is uploaded to `api.groq.com`; transcript and language metadata are returned. `create_app()` loads a repo-root `.env` file at startup through `backend/app/env_loader.py`; variables already set in the process environment take precedence.
 
 Local Faster-Whisper downloads model weights from Hugging Face on first use and loads them lazily. Later requests use the local cache. Model weights may persist in the Hugging Face cache; candidate audio does not.
 
-`WHISPER_LANGUAGE=auto` lets the multilingual model detect each clip. Set it to `en` or `id` to pin English or Indonesian when short or noisy recordings are misdetected. The pinned `base.en` evaluation below remains a historical English baseline and is not relabeled as evidence for `small`.
+The **Spoken language** selector in the voice panel (Auto-detect, Bahasa Indonesia, English) is sent with each recording as `?language=auto|id|en`, works for both providers, and is remembered in the browser. `WHISPER_LANGUAGE` and `GROQ_STT_LANGUAGE` only apply to API requests without that parameter.
+
+Pick a language whenever the answer uses one. Auto-detect can mistake accented English for Indonesian and return a translated transcript: in an informal check of eight Indonesian speakers reading the same English passage, one was misdetected by both Faster-Whisper `small` and Groq Turbo, and pinning English cut Groq's word error rate from 15.6% to 4.3%. That is one read passage, not a benchmark of interview speech. The pinned `base.en` evaluation below remains a historical English baseline and is not relabeled as evidence for `small`.
 
 For an Indonesian-only demo that allows cloud audio, the [Indonesian pilot](#indonesian-stt-pilot)
 favored Groq Turbo with `GROQ_STT_LANGUAGE=id` on the sampled clips.
@@ -180,7 +182,7 @@ The API is stateless. Clients send the current `SessionState` with every turn an
 |---|---|---|
 | `GET` | `/health` | Returns `{\"status\":\"ok\"}` without invoking the model |
 | `POST` | `/v1/interview/turn` | Runs one deterministic interview turn |
-| `POST` | `/v1/audio/transcriptions` | Transcribes a bounded raw WebM, Ogg, MP4, FLAC, or WAV body locally |
+| `POST` | `/v1/audio/transcriptions` | Transcribes a bounded raw WebM, Ogg, MP4, FLAC, or WAV body with the configured provider; optional `?language=auto\|en\|id` |
 | `GET` | `/docs` | Interactive OpenAPI documentation |
 
 Example request:
